@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace FastD\Http\Request;
 
+use FastD\Http\Exception\BadRequestException;
 use FastD\Http\Message;
 use FastD\Http\Response\Text;
 use FastD\Http\Stream\Stream;
@@ -40,11 +41,16 @@ class Request extends Message implements RequestInterface
     {
         $method = strtoupper($method);
         if (!in_array($method, $this->validMethods, true)) {
-            throw new InvalidArgumentException(sprintf('Unsupported HTTP method "%s" provided', $method));
+            throw new BadRequestException(sprintf('Unsupported HTTP method "%s" provided', $method));
         }
 
         $this->method = $method;
-        $this->uri = new Uri($uri);
+
+        try {
+            $this->uri = new Uri($uri);
+        } catch (InvalidArgumentException $exception) {
+            throw new BadRequestException($exception->getMessage(), 0, $exception);
+        }
 
         parent::__construct($stream, $headers, $version);
     }
@@ -90,7 +96,12 @@ class Request extends Message implements RequestInterface
     public function withRequestTarget(string $requestTarget): Request
     {
         $new = clone $this;
-        $new->uri = $this->uri->withPath($requestTarget);
+
+        try {
+            $new->uri = $this->uri->withPath($requestTarget);
+        } catch (InvalidArgumentException $exception) {
+            throw new BadRequestException($exception->getMessage(), 0, $exception);
+        }
 
         return $new;
     }
@@ -118,14 +129,14 @@ class Request extends Message implements RequestInterface
      *
      * @param string $method Case-sensitive method.
      * @return Request
-     * @throws InvalidArgumentException for invalid HTTP methods.
+     * @throws BadRequestException for invalid HTTP methods.
      */
     public function withMethod(string $method): Request
     {
         $method = strtoupper($method);
 
         if (!in_array($method, $this->validMethods, true)) {
-            throw new InvalidArgumentException(sprintf('Unsupported HTTP method "%s" provided', $method));
+            throw new BadRequestException(sprintf('Unsupported HTTP method "%s" provided', $method));
         }
 
         $new = clone $this;
