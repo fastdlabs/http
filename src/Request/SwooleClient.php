@@ -26,7 +26,7 @@ class SwooleClient implements ClientInterface
     public function __construct(
         private float $timeout = 30.0,
         private float $connectTimeout = 10.0,
-        private bool $sslVerifyPeer = false,
+        private bool $sslVerifyPeer = true,
     ) {
     }
 
