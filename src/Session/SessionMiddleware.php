@@ -38,6 +38,17 @@ class SessionMiddleware implements MiddlewareInterface
     ) {
     }
 
+    /**
+     * Return a copy that serializes requests for the same session id.
+     */
+    public function withLock(SessionLockInterface $lock): self
+    {
+        $new = clone $this;
+        $new->lock = $lock;
+
+        return $new;
+    }
+
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
         // Idempotency: a session already started by an outer middleware wins.

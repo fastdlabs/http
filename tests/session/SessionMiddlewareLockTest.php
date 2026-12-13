@@ -36,6 +36,27 @@ final class SessionMiddlewareLockTest extends TestCase
         $this->assertSame(1, $lock->releaseCalls);
     }
 
+    public function testWithLockReturnsACloneAndLeavesTheOriginalUnlocked(): void
+    {
+        $middleware = new SessionMiddleware(new ArraySessionHandler());
+        $lock = new RecordingSessionLock();
+        $locked = $middleware->withLock($lock);
+
+        $handler = new class implements RequestHandlerInterface {
+            public function handle(ServerRequestInterface $request): ResponseInterface
+            {
+                return new Text();
+            }
+        };
+
+        $middleware->process(new ServerRequest('GET', 'http://example.com/'), $handler);
+        $this->assertSame(0, $lock->acquireCalls);
+
+        $locked->process(new ServerRequest('GET', 'http://example.com/'), $handler);
+        $this->assertSame(1, $lock->acquireCalls);
+        $this->assertSame(1, $lock->releaseCalls);
+    }
+
     public function testLockFailurePreventsSessionStart(): void
     {
         $lock = new RecordingSessionLock();
