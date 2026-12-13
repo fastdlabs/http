@@ -151,6 +151,17 @@ $http->start();
 
 FastD HTTP 内置了 PSR-18 兼容的 HTTP 客户端：
 
+- FPM / CGI 使用 `FastD\Http\Request\Client`（cURL）
+- Swoole 协程使用 `FastD\Http\Request\SwooleClient`
+- 使用 `ClientFactory::create()` 按运行时自动选择，业务代码只依赖 PSR-18 `ClientInterface`
+
+```php
+use FastD\Http\Request\ClientFactory;
+
+$client = ClientFactory::create();
+$response = $client->sendRequest($request);
+```
+
 #### 基本 GET 请求
 
 ```php
@@ -435,7 +446,9 @@ Cookie 默认名为 `FASTD_SESSID`，可通过中间件构造函数自定义；�
 - `FastD\Http\Request\Request` - 基本 HTTP 请求 (PSR-7)
 - `FastD\Http\Request\ServerRequest` - 服务器端请求 (PSR-7)
 - `FastD\Http\Request\SwooleServerRequest` - Swoole 请求适配器
-- `FastD\Http\Request\Client` - HTTP 客户端 (PSR-18)
+- `FastD\Http\Request\Client` - cURL HTTP 客户端 (PSR-18)
+- `FastD\Http\Request\SwooleClient` - Swoole 协程 HTTP 客户端 (PSR-18)
+- `FastD\Http\Request\ClientFactory` - 按运行时选择 HTTP 客户端
 
 ### 响应类
 
