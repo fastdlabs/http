@@ -19,6 +19,32 @@ final class RedisSessionLockCoroutineTest extends TestCase
         }
     }
 
+
+    public function testLockTtlIsRefreshedWhileHeld(): void
+    {
+        $refreshes = 0;
+        $redis = $this->getMockBuilder(Redis::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['set', 'eval'])
+            ->getMock();
+        $redis->method('set')->willReturn(true);
+        $redis->method('eval')->willReturnCallback(function () use (&$refreshes): int {
+            $refreshes++;
+
+            return 1;
+        });
+
+        $lock = new RedisSessionLock($redis, prefix: 'audit:', ttlMs: 50, pollInterval: 0.001);
+
+        Coroutine\run(function () use ($lock): void {
+            $lock->acquire('session', 1000);
+            Coroutine::sleep(0.14);
+            $lock->release('session');
+        });
+
+        $this->assertGreaterThanOrEqual(1, $refreshes);
+    }
+
     public function testSameInstanceSerializesCoroutinesInOneWorker(): void
     {
         $held = false;

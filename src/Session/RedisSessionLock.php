@@ -89,7 +89,7 @@ LUA;
                             $interval = max(0.05, $this->ttlMs / 3000);
 
                             while ($state->held) {
-                                $state->channel->pop((int) ($interval * 1000));
+                                $state->channel->pop($interval);
 
                                 if (!$this->isHeld($state)) {
                                     break;
