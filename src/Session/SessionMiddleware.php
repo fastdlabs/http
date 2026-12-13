@@ -34,6 +34,7 @@ class SessionMiddleware implements MiddlewareInterface
         private string $cookieSameSite = 'Lax',
         private ?\Closure $onError = null,
         private int $gcProbability = 0,
+        private ?SessionLockInterface $lock = null,
     ) {
     }
 
@@ -44,21 +45,31 @@ class SessionMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $session = Session::start($this->handler, $this->resolveSessionId($request));
+        $sessionId = $this->resolveSessionId($request);
 
-        $response = $handler->handle($request->withAttribute(self::ATTRIBUTE, $session));
-
-        if (!$session->isStarted()) {
-            return $response->withAddedHeader('Set-Cookie', (string) $this->cookie(''));
+        if ($this->lock !== null && !$this->lock->acquire($sessionId)) {
+            throw new \RuntimeException(sprintf('Unable to acquire lock for session "%s".', $sessionId));
         }
 
-        if (!$session->save() && $this->onError !== null) {
-            ($this->onError)('session save failed', $session);
+        try {
+            $session = Session::start($this->handler, $sessionId);
+
+            $response = $handler->handle($request->withAttribute(self::ATTRIBUTE, $session));
+
+            if (!$session->isStarted()) {
+                return $response->withAddedHeader('Set-Cookie', (string) $this->cookie(''));
+            }
+
+            if (!$session->save() && $this->onError !== null) {
+                ($this->onError)('session save failed', $session);
+            }
+
+            $this->collectGarbage();
+
+            return $response->withAddedHeader('Set-Cookie', (string) $this->cookie($session->getId()));
+        } finally {
+            $this->lock?->release($sessionId);
         }
-
-        $this->collectGarbage();
-
-        return $response->withAddedHeader('Set-Cookie', (string) $this->cookie($session->getId()));
     }
 
     /**
