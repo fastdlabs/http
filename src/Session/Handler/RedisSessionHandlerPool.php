@@ -110,8 +110,15 @@ final class RedisSessionHandlerPool implements SessionHandlerInterface, SessionG
 
     private function acquire(): Redis
     {
-        if ($this->idle !== []) {
-            return array_pop($this->idle);
+        while ($this->idle !== []) {
+            $connection = array_pop($this->idle);
+
+            if ($this->isHealthy($connection)) {
+                return $connection;
+            }
+
+            $this->closeConnection($connection);
+            $this->connectionCount--;
         }
 
         if ($this->connectionCount >= $this->maxConnections) {
@@ -128,6 +135,24 @@ final class RedisSessionHandlerPool implements SessionHandlerInterface, SessionG
         } catch (Throwable $throwable) {
             $this->connectionCount--;
             throw $throwable;
+        }
+    }
+
+    private function isHealthy(Redis $connection): bool
+    {
+        try {
+            return (bool) $connection->ping();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function closeConnection(Redis $connection): void
+    {
+        try {
+            $connection->close();
+        } catch (Throwable) {
+            // Drop the connection reference; the OS closes it with the process.
         }
     }
 }

@@ -71,8 +71,12 @@ class SessionMiddleware implements MiddlewareInterface
                 return $response->withAddedHeader('Set-Cookie', (string) $this->cookie(''));
             }
 
-            if (!$session->save() && $this->onError !== null) {
-                ($this->onError)('session save failed', $session);
+            if (!$session->save()) {
+                if ($this->onError !== null) {
+                    ($this->onError)('session save failed', $session);
+                }
+
+                throw new \RuntimeException('Unable to persist session data.');
             }
 
             $this->collectGarbage();

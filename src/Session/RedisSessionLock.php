@@ -29,6 +29,13 @@ end
 return 0
 LUA;
 
+    private const REFRESH_SCRIPT = <<<'LUA'
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('pexpire', KEYS[1], ARGV[2])
+end
+return 0
+LUA;
+
     private Redis|Closure $redis;
 
     public function __construct(
@@ -61,6 +68,41 @@ LUA;
             if ($this->connection()->set($key, $token, ['nx', 'px' => $this->ttlMs])) {
                 if ($context !== null) {
                     $context[$slot] = $token;
+                    $state = new \stdClass();
+                    $state->held = true;
+                    $state->channel = new \Swoole\Coroutine\Channel(1);
+                    $context[$slot . '.state'] = $state;
+                    $coroutine = $this->coroutineClass();
+                    $coroutine::defer(function () use ($context, $slot, $state): void {
+                        $state->held = false;
+                        $state->channel->push(true);
+                        unset($context[$slot . '.state']);
+                    });
+                    $coroutine::defer(function () use ($sessionId, $state): void {
+                        if ($state->held) {
+                            $this->release($sessionId);
+                        }
+                    });
+
+                    if ($this->ttlMs > 0) {
+                        $coroutine::create(function () use ($key, $token, $state): void {
+                            $interval = max(0.05, $this->ttlMs / 3000);
+
+                            while ($state->held) {
+                                $state->channel->pop((int) ($interval * 1000));
+
+                                if (!$this->isHeld($state)) {
+                                    break;
+                                }
+
+                                try {
+                                    $this->connection()->eval(self::REFRESH_SCRIPT, [$key, $token, $this->ttlMs], 1);
+                                } catch (Throwable) {
+                                    break;
+                                }
+                            }
+                        });
+                    }
                 } else {
                     $this->tokens[$sessionId] = $token;
                 }
@@ -87,7 +129,12 @@ LUA;
             }
 
             $token = $context[$slot];
-            unset($context[$slot]);
+            $state = $context[$slot . '.state'] ?? null;
+            if ($state instanceof \stdClass) {
+                $state->held = false;
+                $state->channel->push(true);
+            }
+            unset($context[$slot], $context[$slot . '.state']);
         } else {
             if (!isset($this->tokens[$sessionId])) {
                 return;
@@ -102,6 +149,11 @@ LUA;
         } catch (Throwable) {
             // Lock TTL is the fallback when the connection is gone.
         }
+    }
+
+    private function isHeld(\stdClass $state): bool
+    {
+        return $state->held;
     }
 
     private function connection(): Redis

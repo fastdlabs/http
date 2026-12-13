@@ -29,6 +29,7 @@ final class RedisSessionHandlerPoolTest extends TestCase
             $created++;
             $redis = $this->createMock(Redis::class);
             $redis->method('get')->willReturn(null);
+            $redis->method('ping')->willReturn(true);
 
             return $redis;
         });
@@ -50,6 +51,7 @@ final class RedisSessionHandlerPoolTest extends TestCase
             $created++;
             $redis = $this->createMock(Redis::class);
             $redis->method('get')->willReturn(null);
+            $redis->method('ping')->willReturn(true);
             $connections[] = $redis;
 
             return $redis;
@@ -79,6 +81,7 @@ final class RedisSessionHandlerPoolTest extends TestCase
         $pool = new RedisSessionHandlerPool(function (): Redis {
             $redis = $this->createMock(Redis::class);
             $redis->method('get')->willReturn(null);
+            $redis->method('ping')->willReturn(true);
 
             return $redis;
         }, maxConnections: 1);
@@ -113,6 +116,7 @@ final class RedisSessionHandlerPoolTest extends TestCase
             $created++;
             $redis = $this->createMock(Redis::class);
             $redis->method('get')->willReturn(null);
+            $redis->method('ping')->willReturn(true);
 
             return $redis;
         });
