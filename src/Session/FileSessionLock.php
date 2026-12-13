@@ -39,7 +39,14 @@ class FileSessionLock implements SessionLockInterface
 
     public function acquire(string $sessionId, int $timeoutMs = 5000): bool
     {
-        if (isset($this->handles[$sessionId])) {
+        $context = $this->coroutineContext();
+        $slot = 'fastd.session.file_lock.' . hash('sha256', $sessionId);
+
+        if ($context !== null && isset($context[$slot])) {
+            return true;
+        }
+
+        if ($context === null && isset($this->handles[$sessionId])) {
             return true;
         }
 
@@ -53,7 +60,22 @@ class FileSessionLock implements SessionLockInterface
 
         do {
             if (flock($handle, LOCK_EX | LOCK_NB)) {
-                $this->handles[$sessionId] = $handle;
+                if ($context !== null) {
+                    $context[$slot] = $handle;
+                    $coroutine = $this->coroutineClass();
+                    $coroutine::defer(function () use ($context, $slot): void {
+                        if (!isset($context[$slot])) {
+                            return;
+                        }
+
+                        $handle = $context[$slot];
+                        unset($context[$slot]);
+                        flock($handle, LOCK_UN);
+                        fclose($handle);
+                    });
+                } else {
+                    $this->handles[$sessionId] = $handle;
+                }
 
                 return true;
             }
@@ -70,6 +92,22 @@ class FileSessionLock implements SessionLockInterface
 
     public function release(string $sessionId): void
     {
+        $context = $this->coroutineContext();
+        $slot = 'fastd.session.file_lock.' . hash('sha256', $sessionId);
+
+        if ($context !== null) {
+            if (!isset($context[$slot])) {
+                return;
+            }
+
+            $handle = $context[$slot];
+            unset($context[$slot]);
+            flock($handle, LOCK_UN);
+            fclose($handle);
+
+            return;
+        }
+
         if (!isset($this->handles[$sessionId])) {
             return;
         }
@@ -87,7 +125,7 @@ class FileSessionLock implements SessionLockInterface
 
     private function pause(): void
     {
-        $coroutine = class_exists('Swoole\\Coroutine') ? 'Swoole\\Coroutine' : null;
+        $coroutine = $this->coroutineClass();
 
         if ($coroutine !== null && $coroutine::getCid() > 0) {
             $coroutine::sleep($this->pollInterval);
@@ -96,5 +134,21 @@ class FileSessionLock implements SessionLockInterface
         }
 
         usleep((int)($this->pollInterval * 1000000));
+    }
+
+    private function coroutineClass(): ?string
+    {
+        return class_exists('Swoole\\Coroutine') ? 'Swoole\\Coroutine' : null;
+    }
+
+    private function coroutineContext(): ?object
+    {
+        $coroutine = $this->coroutineClass();
+
+        if ($coroutine === null || $coroutine::getCid() <= 0) {
+            return null;
+        }
+
+        return $coroutine::getContext();
     }
 }
