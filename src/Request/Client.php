@@ -88,7 +88,9 @@ class Client implements ClientInterface
         $errorMsg = curl_error($ch);
         $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
         $statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+
+        // PHP 8+ frees the CurlHandle automatically when it goes out of scope.
+        // The legacy explicit close helper is deprecated as of PHP 8.5.
 
         // 处理错误
         if ($errorCode !== 0) {
