@@ -89,8 +89,8 @@ class Client implements ClientInterface
         $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
         $statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-        // PHP 8+ frees the CurlHandle when it goes out of scope. curl_close()
-        // is deprecated as of PHP 8.5, so do not call it explicitly.
+        // PHP 8+ frees the CurlHandle automatically when it goes out of scope.
+        // The legacy explicit close helper is deprecated as of PHP 8.5.
 
         // 处理错误
         if ($errorCode !== 0) {
