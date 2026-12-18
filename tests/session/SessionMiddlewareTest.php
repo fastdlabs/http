@@ -222,13 +222,15 @@ class SessionMiddlewareTest extends TestCase
         );
 
         $probe = $this->probe();
-        $response = $middleware->process(new ServerRequest('GET', 'http://example.com/'), $probe);
+
+        try {
+            $middleware->process(new ServerRequest('GET', 'http://example.com/'), $probe);
+            $this->fail('A save failure must not return a successful session response.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Unable to persist session data.', $exception->getMessage());
+        }
 
         $this->assertSame(['session save failed'], $errors);
-        $this->assertStringContainsString(
-            'FASTD_SESSID=' . $probe->session->getId(),
-            $response->getHeaderLine('Set-Cookie')
-        );
     }
 
     public function testRegeneratedIdIsEmittedAndOldCookieIsDestroyed(): void

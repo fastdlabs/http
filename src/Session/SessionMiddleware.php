@@ -34,7 +34,19 @@ class SessionMiddleware implements MiddlewareInterface
         private string $cookieSameSite = 'Lax',
         private ?\Closure $onError = null,
         private int $gcProbability = 0,
+        private ?SessionLockInterface $lock = null,
     ) {
+    }
+
+    /**
+     * Return a copy that serializes requests for the same session id.
+     */
+    public function withLock(SessionLockInterface $lock): self
+    {
+        $new = clone $this;
+        $new->lock = $lock;
+
+        return $new;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -44,21 +56,35 @@ class SessionMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $session = Session::start($this->handler, $this->resolveSessionId($request));
+        $sessionId = $this->resolveSessionId($request);
 
-        $response = $handler->handle($request->withAttribute(self::ATTRIBUTE, $session));
-
-        if (!$session->isStarted()) {
-            return $response->withAddedHeader('Set-Cookie', (string) $this->cookie(''));
+        if ($this->lock !== null && !$this->lock->acquire($sessionId)) {
+            throw new \RuntimeException(sprintf('Unable to acquire lock for session "%s".', $sessionId));
         }
 
-        if (!$session->save() && $this->onError !== null) {
-            ($this->onError)('session save failed', $session);
+        try {
+            $session = Session::start($this->handler, $sessionId);
+
+            $response = $handler->handle($request->withAttribute(self::ATTRIBUTE, $session));
+
+            if (!$session->isStarted()) {
+                return $response->withAddedHeader('Set-Cookie', (string) $this->cookie(''));
+            }
+
+            if (!$session->save()) {
+                if ($this->onError !== null) {
+                    ($this->onError)('session save failed', $session);
+                }
+
+                throw new \RuntimeException('Unable to persist session data.');
+            }
+
+            $this->collectGarbage();
+
+            return $response->withAddedHeader('Set-Cookie', (string) $this->cookie($session->getId()));
+        } finally {
+            $this->lock?->release($sessionId);
         }
-
-        $this->collectGarbage();
-
-        return $response->withAddedHeader('Set-Cookie', (string) $this->cookie($session->getId()));
     }
 
     /**
